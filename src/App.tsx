@@ -3,28 +3,32 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from "react";
-import { Doctor, Patient, Feedback, Medication } from "./types";
+import React, { useState, useEffect } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { Doctor, Patient, Feedback, Medication, StaffMember, StaffActivity } from "./types";
 import {
   INITIAL_DOCTORS,
   INITIAL_PATIENTS,
   INITIAL_FEEDBACKS,
   COMPLETED_HISTORY_SAMPLE
 } from "./data";
+import { ClinicProvider, useClinic } from "./context/ClinicContext";
 import RoleSelector from "./components/RoleSelector";
 import PatientApp from "./components/PatientApp";
 import StaffApp from "./components/StaffApp";
 import DoctorApp from "./components/DoctorApp";
 import SuperAdminApp from "./components/SuperAdminApp";
 import ClinicRegistration from "./components/ClinicRegistration";
+import GoogleWorkspaceHub from "./components/GoogleWorkspaceHub";
+import LoginScreen from "./components/LoginScreen";
 
-// Initial Seed Data for Super Admin Ecosystem
+// Initial Seed Data for Ecosystem compatibility
 const INITIAL_CLINICS = [
-  { id: "clinic-apollo", name: "Apollo Clinic", city: "Bengaluru", status: "Verified", subscriptionTier: "Growth", subscriptionStatus: "Active", monthlyFee: 15000, patientsServed: 120 },
-  { id: "clinic-max", name: "Max Health Centre", city: "Delhi-NCR", status: "Verified", subscriptionTier: "Growth", subscriptionStatus: "Active", monthlyFee: 15000, patientsServed: 340 },
-  { id: "clinic-hope", name: "Hope Family Clinic", city: "Mumbai", status: "Verified", subscriptionTier: "Standard", subscriptionStatus: "Active", monthlyFee: 7500, patientsServed: 85 },
-  { id: "clinic-dharma", name: "Dharma Health Clinic", city: "Pune", status: "Pending Audit", subscriptionTier: "Basic", subscriptionStatus: "Active", monthlyFee: 2500, patientsServed: 0 },
-  { id: "clinic-carefirst", name: "Care First Outpatient", city: "Lucknow", status: "Pending Audit", subscriptionTier: "Growth", subscriptionStatus: "Active", monthlyFee: 15000, patientsServed: 0 }
+  { id: "clinic-apollo", name: "Apollo Clinic", city: "Bengaluru", status: "Verified", subscriptionTier: "Growth", subscriptionStatus: "Active", monthlyFee: 0, patientsServed: 120 },
+  { id: "clinic-max", name: "Max Health Centre", city: "Delhi-NCR", status: "Verified", subscriptionTier: "Growth", subscriptionStatus: "Active", monthlyFee: 0, patientsServed: 340 },
+  { id: "clinic-hope", name: "Hope Family Clinic", city: "Mumbai", status: "Verified", subscriptionTier: "Standard", subscriptionStatus: "Active", monthlyFee: 0, patientsServed: 85 },
+  { id: "clinic-dharma", name: "Dharma Health Clinic", city: "Pune", status: "Pending Audit", subscriptionTier: "Basic", subscriptionStatus: "Active", monthlyFee: 0, patientsServed: 0 },
+  { id: "clinic-carefirst", name: "Care First Outpatient", city: "Lucknow", status: "Pending Audit", subscriptionTier: "Growth", subscriptionStatus: "Active", monthlyFee: 0, patientsServed: 0 }
 ];
 
 const INITIAL_CITIES = [
@@ -63,15 +67,44 @@ const INITIAL_AUDIT_LOGS = [
 ];
 
 export default function App() {
-  // Master Sync States
-  const [doctors, setDoctors] = useState<Doctor[]>(INITIAL_DOCTORS);
-  const [patients, setPatients] = useState<Patient[]>(INITIAL_PATIENTS);
-  const [feedbacks, setFeedbacks] = useState<Feedback[]>(INITIAL_FEEDBACKS);
-  
-  // Simulated Revenue Today
-  const [revenue, setRevenue] = useState<number>(6500); // 6500 starts as UPI collected
+  return (
+    <ClinicProvider>
+      <BrowserRouter>
+        <AppContent />
+      </BrowserRouter>
+    </ClinicProvider>
+  );
+}
 
-  // Super Admin Ecosystem States
+function AppContent() {
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const {
+    user,
+    clinic,
+    loading,
+    isSandbox,
+    patients,
+    doctors,
+    setDoctors,
+    feedbacks,
+    revenue,
+    setRevenue,
+    activeBroadcast,
+    setActiveBroadcast,
+    registerPatient,
+    updatePatientStatus,
+    modifyMedications,
+    collectPayment,
+    announceDelay,
+    addFeedback,
+    leaveQueue,
+    logout,
+    enterSandbox
+  } = useClinic();
+
+  // Local state for layout panels to bridge ecosystem screens
   const [clinics, setClinics] = useState<any[]>(INITIAL_CLINICS);
   const [cities, setCities] = useState<any[]>(INITIAL_CITIES);
   const [staffMembers, setStaffMembers] = useState<any[]>(INITIAL_STAFF);
@@ -79,16 +112,41 @@ export default function App() {
   const [pendingDoctors, setPendingDoctors] = useState<any[]>(INITIAL_PENDING_DOCTORS);
   const [supportTickets, setSupportTickets] = useState<any[]>(INITIAL_SUPPORT_TICKETS);
   const [auditLogs, setAuditLogs] = useState<any[]>(INITIAL_AUDIT_LOGS);
-  const [activeBroadcast, setActiveBroadcast] = useState<{ message: string; severity: "info" | "warning" | "error"; id: string } | null>(null);
 
-  // Active Demo Role Simulation
-  const [currentRole, setCurrentRole] = useState<"patient" | "staff" | "doctor" | "superadmin" | "register-clinic">("superadmin");
+  // Simulated Active Sandbox View (for the demo panel)
+  const [sandboxRole, setSandboxRole] = useState<"patient" | "staff" | "doctor" | "superadmin" | "register-clinic">("superadmin");
+
+  // Google Workspace Sync Hub state
+  const [isGoogleHubOpen, setIsGoogleHubOpen] = useState(false);
+
+  // Auth & Onboarding Redirect Guard
+  useEffect(() => {
+    if (loading) return;
+
+    if (!user) {
+      // If we are on public patient route, we can let them view it
+      if (location.pathname === "/patient") return;
+      if (location.pathname !== "/") {
+        navigate("/");
+      }
+    } else {
+      // User is logged in. Check clinic onboarding.
+      if (!user.clinicId) {
+        if (location.pathname !== "/onboard") {
+          navigate("/onboard");
+        }
+      } else if (location.pathname === "/" || location.pathname === "/onboard") {
+        // Automatically redirect to role specific route
+        if (user.role === "admin") navigate("/admin");
+        else if (user.role === "doctor") navigate("/doctor");
+        else if (user.role === "staff") navigate("/staff");
+        else if (user.role === "patient") navigate("/patient");
+      }
+    }
+  }, [user, loading, location.pathname, navigate]);
 
   // Reset State to default specs
   const handleResetState = () => {
-    setDoctors(INITIAL_DOCTORS);
-    setPatients(INITIAL_PATIENTS);
-    setFeedbacks(INITIAL_FEEDBACKS);
     setRevenue(6500);
     setClinics(INITIAL_CLINICS);
     setCities(INITIAL_CITIES);
@@ -100,99 +158,14 @@ export default function App() {
     setActiveBroadcast(null);
   };
 
-  // Add Walk-in or QR register patient
-  const handleAddPatient = (patientData: Omit<Patient, "id" | "tokenNumber" | "status" | "entryTime" | "medications" | "diagnosis" | "notes">) => {
-    const nextTokenNumber = patients.length > 0 
-      ? Math.max(...patients.map(p => p.tokenNumber)) + 1 
-      : 14;
-
-    const newPatient: Patient = {
-      ...patientData,
-      id: "pat-" + Date.now(),
-      tokenNumber: nextTokenNumber,
-      status: "waiting",
-      entryTime: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-      medications: [],
-      diagnosis: [],
-      notes: ""
-    };
-
-    setPatients(prev => [...prev, newPatient]);
-    return newPatient;
-  };
-
-  // Transition statuses (e.g. Call In, absent, checkout)
-  const handleUpdatePatientStatus = (patientId: string, status: Patient["status"]) => {
-    setPatients(prev =>
-      prev.map(p => {
-        if (p.id === patientId) {
-          // If status completed directly from doctor without receptionist fee collecting
-          if (status === "completed" && p.status !== "completed") {
-            // Auto add to payment list
-            const fee = doctors.find(d => d.id === "doc-sharma")?.fee || 500;
-            setRevenue(prevRev => prevRev + fee);
-            return { ...p, status, paymentMethod: "UPI" as const, paymentAmount: fee };
-          }
-          return { ...p, status };
-        }
-        // If one enters chamber, other active chamber patient is set to checked out completed
-        if (status === "in-chamber" && p.status === "in-chamber") {
-          return { ...p, status: "completed", paymentMethod: "Cash" as const };
-        }
-        return p;
-      })
-    );
-  };
-
-  // Modify medications
-  const handleModifyMedications = (patientId: string, meds: Medication[]) => {
-    setPatients(prev =>
-      prev.map(p => (p.id === patientId ? { ...p, medications: meds } : p))
-    );
-  };
-
-  // Collect cash/UPI payments from front desk S4 payment collects
-  const handleCollectPayment = (patientId: string, amount: number, method: "Cash" | "UPI") => {
-    setRevenue(prev => prev + amount);
-    setPatients(prev =>
-      prev.map(p => (p.id === patientId ? { ...p, paymentAmount: amount, paymentMethod: method } : p))
-    );
-  };
-
-  // Trigger simulated delayed announcements
-  const handleAnnounceDelay = (minutes: number) => {
-    setDoctors(prev =>
-      prev.map(doc => {
-        if (doc.id === "doc-sharma") {
-          return { ...doc, waitTimeMin: doc.waitTimeMin + minutes, status: "Busy" };
-        }
-        return doc;
-      })
-    );
-  };
-
-  // Patient Feedbacks adding
-  const handleAddFeedback = (newReview: Omit<Feedback, "id">) => {
-    const feedbackObj: Feedback = {
-      ...newReview,
-      id: "feed-" + Date.now()
-    };
-    setFeedbacks(prev => [feedbackObj, ...prev]);
-  };
-
-  // Remove / Exit queue
-  const handleLeaveQueue = (patientId: string) => {
-    setPatients(prev => prev.filter(p => p.id !== patientId));
-  };
-
-  // Simulated Tick - Automatically adds a random patient walk-in
+  // Simulated live patient addition trigger
   const handleSimulateTick = () => {
     const testNames = ["Ritu Sharma", "Amit Shah", "Sandeep Roy", "Preeti Mehta", "Sanjay Dutt"];
     const testReasons = ["Routine Sugar Check", "Cough Suppressant Advice", "Fever body strength loss", "Stomach Soreness review"];
     const randomName = testNames[Math.floor(Math.random() * testNames.length)];
     const randomReason = testReasons[Math.floor(Math.random() * testReasons.length)];
     
-    handleAddPatient({
+    registerPatient({
       name: randomName,
       phone: "9" + Math.floor(100000000 + Math.random() * 900000000).toString(),
       age: Math.floor(Math.random() * 60) + 18,
@@ -205,21 +178,76 @@ export default function App() {
 
   const activeWaitingListCount = patients.filter(p => p.status === "waiting" || p.status === "in-chamber").length;
 
+  // Render Loader
+  if (loading) {
+    return (
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-[#f4f7f5] text-[#006c46]">
+        <div className="w-12 h-12 border-4 border-[#34d399] border-t-transparent rounded-full animate-spin"></div>
+        <p className="mt-4 text-sm font-semibold tracking-wide">Syncing Medikue+ Secure Core...</p>
+      </div>
+    );
+  }
+
+  // Render Login screen if not authenticated/sandbox
+  if (!user) {
+    return <LoginScreen onLoginSuccess={(role) => {
+      if (role === "superadmin") setSandboxRole("superadmin");
+    }} />;
+  }
+
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden font-sans bg-[#f7faf8]">
       
-      {/* Dynamic Demo selector toolbar */}
-      <RoleSelector
-        currentRole={currentRole}
-        onChangeRole={setCurrentRole}
-        onResetState={handleResetState}
-        onSimulateTick={handleSimulateTick}
-        waitingCount={activeWaitingListCount}
-        revenue={revenue + 8000} // Sums up starting offline Cash balance ₹8000 + synced live UPI
-      />
+      {/* 1. Sandbox Mode Controller: maintains exact original demo panel experience */}
+      {isSandbox ? (
+        <RoleSelector
+          currentRole={sandboxRole}
+          onChangeRole={setSandboxRole}
+          onResetState={handleResetState}
+          onSimulateTick={handleSimulateTick}
+          waitingCount={activeWaitingListCount}
+          revenue={revenue + 8000}
+          onOpenGoogleHub={() => setIsGoogleHubOpen(true)}
+        />
+      ) : (
+        /* 2. Sleek Production Header for Authenticated Clinic operators */
+        <div className="bg-[#111827] border-b border-slate-800 text-slate-300 px-6 py-3 shrink-0 flex items-center justify-between shadow-md z-30">
+          <div className="flex items-center gap-3">
+            <span className="material-symbols-outlined text-[#34d399] text-xl">local_hospital</span>
+            <div>
+              <span className="text-white font-bold text-sm tracking-tight">Medikue+ OS</span>
+              <span className="ml-2.5 text-[11px] font-bold uppercase bg-emerald-950 text-emerald-400 px-2 py-0.5 rounded border border-emerald-900/40">
+                {clinic?.clinicName || "Setting up Clinic..."}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="text-xs font-semibold text-slate-400 hidden sm:block">
+              Active: <span className="text-white">{user.name}</span> ({user.role.toUpperCase()})
+            </div>
+            
+            <button
+              onClick={() => setIsGoogleHubOpen(true)}
+              className="bg-emerald-600 hover:bg-emerald-500 text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors text-white font-bold cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[13px]">sync</span>
+              <span>Google Sync</span>
+            </button>
+
+            <button
+              onClick={logout}
+              className="hover:bg-slate-800 text-xs text-red-400 border border-red-900/30 px-3 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1"
+            >
+              <span className="material-symbols-outlined text-[14px]">logout</span>
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Global Campaign Broadcast Overlay warning bar */}
-      {activeBroadcast && currentRole !== "superadmin" && (
+      {activeBroadcast && (
         <div className={`px-4 py-2 flex items-center justify-between text-xs font-semibold shrink-0 animate-pulse border-b transition-all ${
           activeBroadcast.severity === "error" 
             ? "bg-red-950 text-red-300 border-red-900/35" 
@@ -228,7 +256,7 @@ export default function App() {
               : "bg-blue-950 text-blue-300 border-blue-900/35"
         }`}>
           <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[15px] animate-bounce">campaign</span>
+            <span className="material-symbols-outlined text-[15px]">campaign</span>
             <span><strong>[SYSTEM BROADCAST ALERT]</strong> {activeBroadcast.message}</span>
           </div>
           <button 
@@ -240,95 +268,216 @@ export default function App() {
         </div>
       )}
 
-      {/* Synchronized Screen Router */}
+      {/* Primary Application Layout Switch */}
       <div className="flex-1 overflow-hidden relative">
-        {currentRole === "patient" && (
-          <PatientApp
-            doctors={doctors}
-            patients={patients}
-            onAddPatient={handleAddPatient}
-            onAddFeedback={handleAddFeedback}
-            onLeaveQueue={handleLeaveQueue}
-            clinics={clinics}
-            setClinics={setClinics}
-            pendingDoctors={pendingDoctors}
-            setPendingDoctors={setPendingDoctors}
-            staffMembers={staffMembers}
-            setStaffMembers={setStaffMembers}
-            setAuditLogs={setAuditLogs}
-          />
-        )}
+        {isSandbox ? (
+          /* Sandbox mode swaps component containers dynamically in real-time */
+          <>
+            {sandboxRole === "patient" && (
+              <PatientApp
+                doctors={doctors}
+                patients={patients}
+                onAddPatient={registerPatient}
+                onAddFeedback={addFeedback}
+                onLeaveQueue={leaveQueue}
+                clinics={clinics}
+                setClinics={setClinics}
+                pendingDoctors={pendingDoctors}
+                setPendingDoctors={setPendingDoctors}
+                staffMembers={staffMembers}
+                setStaffMembers={setStaffMembers}
+                setAuditLogs={setAuditLogs}
+              />
+            )}
 
-        {currentRole === "staff" && (
-          <StaffApp
-            doctors={doctors}
-            patients={patients}
-            onAddPatient={handleAddPatient}
-            onUpdatePatientStatus={handleUpdatePatientStatus}
-            onCollectPayment={handleCollectPayment}
-            onAnnounceDelay={handleAnnounceDelay}
-            revenue={revenue}
-            staffMembers={staffMembers}
-            setStaffMembers={setStaffMembers}
-            staffActivities={staffActivities}
-            setStaffActivities={setStaffActivities}
-          />
-        )}
+            {sandboxRole === "staff" && (
+              <StaffApp
+                doctors={doctors}
+                patients={patients}
+                onAddPatient={registerPatient}
+                onUpdatePatientStatus={updatePatientStatus}
+                onCollectPayment={collectPayment}
+                onAnnounceDelay={announceDelay}
+                revenue={revenue}
+                staffMembers={staffMembers}
+                setStaffMembers={setStaffMembers}
+                staffActivities={staffActivities}
+                setStaffActivities={setStaffActivities}
+              />
+            )}
 
-        {currentRole === "doctor" && (
-          <DoctorApp
-            doctors={doctors}
-            patients={patients}
-            onUpdatePatientStatus={handleUpdatePatientStatus}
-            onModifyPatientMedications={handleModifyMedications}
-            onAnnounceDelay={handleAnnounceDelay}
-            completedHistoryList={COMPLETED_HISTORY_SAMPLE}
-            staffMembers={staffMembers}
-            setStaffMembers={setStaffMembers}
-            staffActivities={staffActivities}
-            setStaffActivities={setStaffActivities}
-            revenue={revenue}
-            feedbacks={feedbacks}
-          />
-        )}
+            {sandboxRole === "doctor" && (
+              <DoctorApp
+                doctors={doctors}
+                patients={patients}
+                onUpdatePatientStatus={updatePatientStatus}
+                onModifyPatientMedications={modifyMedications}
+                onAnnounceDelay={announceDelay}
+                completedHistoryList={COMPLETED_HISTORY_SAMPLE}
+                staffMembers={staffMembers}
+                setStaffMembers={setStaffMembers}
+                staffActivities={staffActivities}
+                setStaffActivities={setStaffActivities}
+                revenue={revenue}
+                feedbacks={feedbacks}
+              />
+            )}
 
-        {currentRole === "superadmin" && (
-          <SuperAdminApp
-            doctors={doctors}
-            setDoctors={setDoctors}
-            patients={patients}
-            feedbacks={feedbacks}
-            revenue={revenue}
-            setRevenue={setRevenue}
-            clinics={clinics}
-            setClinics={setClinics}
-            cities={cities}
-            setCities={setCities}
-            staffMembers={staffMembers}
-            setStaffMembers={setStaffMembers}
-            pendingDoctors={pendingDoctors}
-            setPendingDoctors={setPendingDoctors}
-            supportTickets={supportTickets}
-            setSupportTickets={setSupportTickets}
-            auditLogs={auditLogs}
-            setAuditLogs={setAuditLogs}
-            activeBroadcast={activeBroadcast}
-            setActiveBroadcast={setActiveBroadcast}
-          />
-        )}
+            {sandboxRole === "superadmin" && (
+              <SuperAdminApp
+                doctors={doctors}
+                setDoctors={setDoctors}
+                patients={patients}
+                feedbacks={feedbacks}
+                revenue={revenue}
+                setRevenue={setRevenue}
+                clinics={clinics}
+                setClinics={setClinics}
+                cities={cities}
+                setCities={setCities}
+                staffMembers={staffMembers}
+                setStaffMembers={setStaffMembers}
+                pendingDoctors={pendingDoctors}
+                setPendingDoctors={setPendingDoctors}
+                supportTickets={supportTickets}
+                setSupportTickets={setSupportTickets}
+                auditLogs={auditLogs}
+                setAuditLogs={setAuditLogs}
+                activeBroadcast={activeBroadcast}
+                setActiveBroadcast={setActiveBroadcast}
+              />
+            )}
 
-        {currentRole === "register-clinic" && (
-          <ClinicRegistration
-            clinics={clinics}
-            setClinics={setClinics}
-            cities={cities}
-            staffMembers={staffMembers}
-            setStaffMembers={setStaffMembers}
-            setAuditLogs={setAuditLogs}
-            onChangeRole={setCurrentRole}
-          />
+            {sandboxRole === "register-clinic" && (
+              <ClinicRegistration
+                clinics={clinics}
+                setClinics={setClinics}
+                cities={cities}
+                staffMembers={staffMembers}
+                setStaffMembers={setStaffMembers}
+                setAuditLogs={setAuditLogs}
+                onChangeRole={(role) => setSandboxRole(role as any)}
+              />
+            )}
+          </>
+        ) : (
+          /* Live Production Mode maps components cleanly to explicit paths with route guards */
+          <Routes>
+            <Route path="/admin" element={
+              user.role === "admin" ? (
+                <SuperAdminApp
+                  doctors={doctors}
+                  setDoctors={setDoctors}
+                  patients={patients}
+                  feedbacks={feedbacks}
+                  revenue={revenue}
+                  setRevenue={setRevenue}
+                  clinics={[clinic]}
+                  setClinics={() => {}}
+                  cities={cities}
+                  setCities={setCities}
+                  staffMembers={staffMembers}
+                  setStaffMembers={setStaffMembers}
+                  pendingDoctors={pendingDoctors}
+                  setPendingDoctors={setPendingDoctors}
+                  supportTickets={supportTickets}
+                  setSupportTickets={setSupportTickets}
+                  auditLogs={auditLogs}
+                  setAuditLogs={setAuditLogs}
+                  activeBroadcast={activeBroadcast}
+                  setActiveBroadcast={setActiveBroadcast}
+                />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            } />
+
+            <Route path="/doctor" element={
+              user.role === "doctor" ? (
+                <DoctorApp
+                  doctors={doctors}
+                  patients={patients}
+                  onUpdatePatientStatus={updatePatientStatus}
+                  onModifyPatientMedications={modifyMedications}
+                  onAnnounceDelay={announceDelay}
+                  completedHistoryList={COMPLETED_HISTORY_SAMPLE}
+                  staffMembers={staffMembers}
+                  setStaffMembers={setStaffMembers}
+                  staffActivities={staffActivities}
+                  setStaffActivities={setStaffActivities}
+                  revenue={revenue}
+                  feedbacks={feedbacks}
+                />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            } />
+
+            <Route path="/staff" element={
+              user.role === "staff" ? (
+                <StaffApp
+                  doctors={doctors}
+                  patients={patients}
+                  onAddPatient={registerPatient}
+                  onUpdatePatientStatus={updatePatientStatus}
+                  onCollectPayment={collectPayment}
+                  onAnnounceDelay={announceDelay}
+                  revenue={revenue}
+                  staffMembers={staffMembers}
+                  setStaffMembers={setStaffMembers}
+                  staffActivities={staffActivities}
+                  setStaffActivities={setStaffActivities}
+                />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            } />
+
+            <Route path="/patient" element={
+              <PatientApp
+                doctors={doctors}
+                patients={patients}
+                onAddPatient={registerPatient}
+                onAddFeedback={addFeedback}
+                onLeaveQueue={leaveQueue}
+                clinics={[clinic]}
+                setClinics={() => {}}
+                pendingDoctors={[]}
+                setPendingDoctors={() => {}}
+                staffMembers={[]}
+                setStaffMembers={() => {}}
+                setAuditLogs={() => {}}
+              />
+            } />
+
+            <Route path="/onboard" element={
+              !user.clinicId ? (
+                <ClinicRegistration
+                  clinics={clinics}
+                  setClinics={setClinics}
+                  cities={cities}
+                  staffMembers={staffMembers}
+                  setStaffMembers={setStaffMembers}
+                  setAuditLogs={setAuditLogs}
+                  onChangeRole={() => {}}
+                />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            } />
+
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
         )}
       </div>
+
+      <GoogleWorkspaceHub
+        isOpen={isGoogleHubOpen}
+        onClose={() => setIsGoogleHubOpen(false)}
+        patients={patients}
+        doctors={doctors}
+        revenue={revenue}
+      />
 
     </div>
   );

@@ -13,10 +13,11 @@ export interface Medication {
   status?: "active" | "pending";
 }
 
-export type PatientStatus = "waiting" | "in-chamber" | "completed" | "absent";
+export type PatientStatus = "waiting" | "in-chamber" | "completed" | "absent" | "unpaid-online";
 
 export interface Patient {
   id: string;
+  clinicId?: string;
   tokenNumber: number;
   name: string;
   hindiName?: string;
@@ -72,6 +73,7 @@ export interface StaffActivity {
   action: string;
   details: string;
   approved: boolean;
+  patientId?: string;
 }
 
 export interface StaffMember {

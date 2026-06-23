@@ -12,6 +12,7 @@ interface RoleSelectorProps {
   onSimulateTick: () => void;
   waitingCount: number;
   revenue: number;
+  onOpenGoogleHub: () => void;
 }
 
 export default function RoleSelector({
@@ -20,7 +21,8 @@ export default function RoleSelector({
   onResetState,
   onSimulateTick,
   waitingCount,
-  revenue
+  revenue,
+  onOpenGoogleHub
 }: RoleSelectorProps) {
   return (
     <div className="bg-[#1e293b] text-white px-4 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2 text-sm z-50 shrink-0 border-b border-slate-700">
@@ -110,6 +112,15 @@ export default function RoleSelector({
           >
             <span className="material-symbols-outlined text-[14px] animate-spin">autorenew</span>
             Add Patient Tick
+          </button>
+
+          <button
+            onClick={onOpenGoogleHub}
+            className="bg-emerald-600 hover:bg-emerald-500 border border-emerald-500 text-xs px-2.5 py-1 rounded flex items-center gap-1.5 transition-all text-white font-bold cursor-pointer active:scale-95 shadow-sm"
+            title="Google Workspace Sheet, Calendar, Drive & Contacts Integrations"
+          >
+            <span className="material-symbols-outlined text-[14px]">sync</span>
+            <span>Google Sync</span>
           </button>
           
           <button

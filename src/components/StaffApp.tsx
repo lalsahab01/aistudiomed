@@ -9,10 +9,10 @@ import { Doctor, Patient, ClinicReport, StaffMember, StaffActivity } from "../ty
 interface StaffAppProps {
   doctors: Doctor[];
   patients: Patient[];
-  onAddPatient: (patientData: Omit<Patient, "id" | "tokenNumber" | "status" | "entryTime" | "medications" | "diagnosis" | "notes">) => Patient;
-  onUpdatePatientStatus: (patientId: string, status: Patient["status"]) => void;
+  onAddPatient: (patientData: Omit<Patient, "id" | "tokenNumber" | "status" | "entryTime" | "medications" | "diagnosis" | "notes"> & { status?: Patient["status"]; tokenNumber?: number }) => Patient;
+  onUpdatePatientStatus: (patientId: string, status: Patient["status"], additionalFields?: Partial<Patient>) => void;
   onCollectPayment: (patientId: string, amount: number, method: "Cash" | "UPI") => void;
-  onAnnounceDelay: (minutes: number) => void;
+  onAnnounceDelay: (minutes: number, customMessage?: string) => void;
   revenue: number;
   staffMembers: StaffMember[];
   setStaffMembers: React.Dispatch<React.SetStateAction<StaffMember[]>>;
@@ -49,6 +49,15 @@ export default function StaffApp({
   const [paymentAmount, setPaymentAmount] = useState<number>(500);
   const [paymentMethod, setPaymentMethod] = useState<"Cash" | "UPI">("UPI");
 
+  // Walk-In and Pending Patient Assignment triggers
+  const [walkPaymentMethod, setWalkPaymentMethod] = useState<"Cash" | "UPI">("Cash");
+  const [clearingOnlinePatient, setClearingOnlinePatient] = useState<Patient | null>(null);
+  const [decidedTokenNumber, setDecidedTokenNumber] = useState<number>(14);
+  const [clearingPaymentMethod, setClearingPaymentMethod] = useState<"Cash" | "UPI">("Cash");
+  const [staffDelayMinutes, setStaffDelayMinutes] = useState<number>(15);
+  const [staffDelayReason, setStaffDelayReason] = useState<string>("heavy registration queue and emergency cases");
+  const [showStaffDelayModal, setShowStaffDelayModal] = useState<boolean>(false);
+
   // Search filter
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -68,24 +77,30 @@ export default function StaffApp({
     e.preventDefault();
     if (!walkName || !walkPhone) return;
 
-    onAddPatient({
+    const fee = doctors.find(d => d.id === walkDocId)?.fee || 500;
+
+    // Register Patient with the selected payment method
+    const registered = onAddPatient({
       name: walkName,
       phone: walkPhone,
       age: parseInt(walkAge) || 30,
       gender: walkGender,
       reason: walkReason,
-      paymentAmount: doctors.find(d => d.id === walkDocId)?.fee || 500,
-      paymentMethod: "Pending"
+      paymentAmount: fee,
+      paymentMethod: walkPaymentMethod
     });
+
+    // Auto clear & collect payment in-hand before entering chamber query
+    onCollectPayment(registered.id, fee, walkPaymentMethod);
 
     // Sync activity to Doctor's compliance ledger
     const freshAct: StaffActivity = {
       id: "act-" + Date.now(),
       timestamp: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
       operatorName: loggedInStaff?.name || "Front Desk",
-      action: "Register Walk-in Patient",
-      details: `Queued ${walkName} (${walkAge} years, ${walkGender}) Reason: ${walkReason || "General consultation"}`,
-      approved: false
+      action: "Register Walk-in & Collect In-hand",
+      details: `Queued Walk-in & Collected fee ₹${fee} via ${walkPaymentMethod} for ${walkName} (#${registered.tokenNumber})`,
+      approved: true
     };
     setStaffActivities(prev => [...prev, freshAct]);
 
@@ -137,6 +152,34 @@ export default function StaffApp({
     setStaffActivities(prev => [...prev, freshAct]);
 
     setPaymentPatient(null);
+  };
+
+  const handleClearOnlineSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!clearingOnlinePatient) return;
+
+    // Collect payment representation
+    onCollectPayment(clearingOnlinePatient.id, clearingOnlinePatient.paymentAmount, clearingPaymentMethod);
+
+    // Enter into standard waiting queue with decided token configuration
+    onUpdatePatientStatus(clearingOnlinePatient.id, "waiting", {
+      tokenNumber: decidedTokenNumber,
+      paymentMethod: clearingPaymentMethod
+    });
+
+    // Sync activity to compliance journal
+    const freshAct: StaffActivity = {
+      id: "act-" + Date.now(),
+      timestamp: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+      operatorName: loggedInStaff?.name || "Front Desk",
+      action: "Assign Token & Clear Online Booking",
+      details: `Cleared front lobby queue for online booked patient: ${clearingOnlinePatient.name}. Collected ₹${clearingOnlinePatient.paymentAmount} via ${clearingPaymentMethod}; Assigned Token #${decidedTokenNumber}`,
+      approved: true
+    };
+    setStaffActivities(prev => [...prev, freshAct]);
+
+    // Reset clearing state
+    setClearingOnlinePatient(null);
   };
 
   const currentChamberPatient = patients.find(p => p.status === "in-chamber");
@@ -404,15 +447,56 @@ export default function StaffApp({
                     <span className="material-symbols-outlined text-[16px] font-bold">add</span>
                     Add Patient
                   </button>
+                  {/* Custom delay broadcaster trigger */}
                   <button
-                    onClick={() => onAnnounceDelay(15)}
-                    className="flex-grow sm:flex-grow-0 bg-white hover:bg-slate-50 border border-[#006c46] text-[#006c46] px-4 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-all active:scale-95 shrink-0"
+                    onClick={() => setShowStaffDelayModal(true)}
+                    className="flex-grow sm:flex-grow-0 bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-800 px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 shadow-xs shrink-0 cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[16px]">campaign</span>
-                    Announce 15m delay
+                    <span className="material-symbols-outlined text-[16px] text-[#ba1a1a]">campaign</span>
+                    <span>Broadcast Delay ({staffDelayMinutes}m)</span>
                   </button>
                 </div>
               </div>
+
+              {/* PENDING ONLINE REGISTRANTS (UNPAID) */}
+              {patients.filter(p => p.status === "unpaid-online").length > 0 && (
+                <div className="bg-amber-50/70 border border-amber-300/65 rounded-xl p-4 space-y-3 animate-fade-in shadow-xs">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-black text-amber-800 flex items-center gap-1 uppercase tracking-wide">
+                      <span className="material-symbols-outlined text-[16px] align-middle">pending_actions</span>
+                      <span>Online Registrations Pending Fee Clearance</span>
+                    </span>
+                    <span className="text-[10px] bg-amber-200 text-amber-950 px-2 py-0.5 rounded-full font-bold">
+                      {patients.filter(p => p.status === "unpaid-online").length} Pending Desk
+                    </span>
+                  </div>
+                  
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {patients.filter(p => p.status === "unpaid-online").map(pat => (
+                      <div key={pat.id} className="bg-white border border-amber-200 rounded-lg p-3 flex justify-between items-center shadow-xs">
+                        <div>
+                          <h4 className="font-bold text-xs text-slate-800">{pat.name}</h4>
+                          <p className="text-[10px] text-slate-500 mt-0.5">{pat.phone} • Age {pat.age} • {pat.reason || "General Consult"}</p>
+                          <span className="inline-flex mt-1.5 text-[9px] text-amber-800 bg-amber-50 font-bold px-1.5 py-0.5 rounded border border-amber-500/15 uppercase">
+                            Tentative slot (Unpaid)
+                          </span>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setClearingOnlinePatient(pat);
+                            const nextAvailToken = patients.length > 0 ? Math.max(...patients.map(p => p.tokenNumber)) + 1 : 14;
+                            setDecidedTokenNumber(nextAvailToken);
+                          }}
+                          className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] px-3.5 py-2 rounded-lg transition-all active:scale-95 cursor-pointer flex items-center gap-1 shadow-xs"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">point_of_sale</span>
+                          <span>Clear Slot</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Waiting list table */}
               <div className="space-y-3">
@@ -494,20 +578,40 @@ export default function StaffApp({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => onUpdatePatientStatus(pat.id, "in-chamber")}
-                          title="Call patient into doctor check chamber"
-                          className="bg-[#f0fdfa] hover:bg-emerald-100 text-[#006c46] border border-[#24a872]/20 p-2.5 rounded-lg active:scale-95 transition-all"
-                        >
-                          <span className="material-symbols-outlined text-lg align-middle" style={{ fontVariationSettings: "'FILL' 1" }}>play_arrow</span>
-                        </button>
-                        <button
-                          onClick={() => onUpdatePatientStatus(pat.id, "absent")}
-                          title="Mark patient as absent"
-                          className="bg-slate-50 hover:bg-slate-100 text-[#5d5f5f] p-2.5 rounded-lg active:scale-95 transition-all border border-[#bccabf]/30"
-                        >
-                          <span className="material-symbols-outlined text-lg align-middle">block</span>
-                        </button>
+                        {staffActivities.some(a => a.patientId === pat.id && !a.approved) ? (
+                          <span className="text-[10px] font-extrabold text-amber-700 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200 animate-pulse uppercase flex items-center gap-1 shrink-0 select-none">
+                            <span className="material-symbols-outlined text-[13px] animate-spin">sync</span>
+                            <span>Awaiting Doc Approval</span>
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              onClick={() => {
+                                const freshAct = {
+                                  id: "act-entry-" + Date.now(),
+                                  timestamp: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+                                  operatorName: loggedInStaff?.name || "Front Desk Staff",
+                                  action: "Walk-in Patient Entry Request",
+                                  details: `Requesting acceptance to admit ${pat.name} (Token #${pat.tokenNumber}) into the Doctor's Chamber`,
+                                  approved: false,
+                                  patientId: pat.id,
+                                };
+                                setStaffActivities(prev => [...prev, freshAct]);
+                              }}
+                              title="Request Doctor to admit into consultation chamber"
+                              className="bg-[#f0fdfa] hover:bg-emerald-100 text-[#006c46] border border-[#24a872]/20 p-2.5 rounded-lg active:scale-95 transition-all cursor-pointer flex items-center justify-center"
+                            >
+                              <span className="material-symbols-outlined text-lg align-middle" style={{ fontVariationSettings: "'FILL' 1" }}>meeting_room</span>
+                            </button>
+                            <button
+                              onClick={() => onUpdatePatientStatus(pat.id, "absent")}
+                              title="Mark patient as absent"
+                              className="bg-slate-50 hover:bg-slate-100 text-[#5d5f5f] p-2.5 rounded-lg active:scale-95 transition-all border border-[#bccabf]/30 cursor-pointer flex items-center justify-center"
+                            >
+                              <span className="material-symbols-outlined text-lg align-middle">block</span>
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   ))
@@ -635,12 +739,48 @@ export default function StaffApp({
                   />
                 </div>
 
+                {/* Immediate Payment collection selector */}
+                <div className="bg-[#f0f4f1] border border-[#bccabf]/30 p-3 rounded-lg space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-bold text-slate-700">Immediate In-Hand Fee Collection:</span>
+                    <span className="text-xs font-extrabold text-[#006c46] bg-emerald-50 px-1.5 py-0.5 rounded border border-[#24a872]/20">
+                      ₹{doctors.find(d => d.id === walkDocId)?.fee || 500}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setWalkPaymentMethod("Cash")}
+                      className={`h-10 text-xs font-bold rounded-lg flex items-center justify-center gap-1 border cursor-pointer transition-all ${
+                        walkPaymentMethod === "Cash"
+                          ? "bg-white border-[#24a872] text-[#006c46] shadow-xs font-extrabold"
+                          : "bg-white/40 border-slate-200 text-slate-500 hover:bg-white"
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[16px]">payments</span>
+                      <span>Cash In-Hand</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWalkPaymentMethod("UPI")}
+                      className={`h-10 text-xs font-bold rounded-lg flex items-center justify-center gap-1 border cursor-pointer transition-all ${
+                        walkPaymentMethod === "UPI"
+                          ? "bg-white border-[#24a872] text-[#006c46] shadow-xs font-extrabold"
+                          : "bg-white/40 border-slate-200 text-slate-500 hover:bg-white"
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[16px]">qr_code_scanner</span>
+                      <span>UPI Scan</span>
+                    </button>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
-                  className="w-full bg-[#006c46] hover:bg-[#0f766e] text-white py-3 rounded-lg text-sm font-semibold transition-transform active:scale-95 mt-4 flex items-center justify-center gap-1 shadow-sm"
+                  className="w-full bg-[#006c46] hover:bg-[#0f766e] text-white py-3 rounded-lg text-sm font-semibold transition-transform active:scale-95 mt-4 flex items-center justify-center gap-1 shadow-sm cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[18px]">person_add</span>
-                  Add to Active Queue
+                  Add &amp; Collect Fee ₹{doctors.find(d => d.id === walkDocId)?.fee || 500}
                 </button>
               </form>
             </div>
@@ -979,7 +1119,233 @@ export default function StaffApp({
           </div>
         )}
 
+        {/* Dynamic Online Booking Clear & Token Decider Modal */}
+        {clearingOnlinePatient && (
+          <div className="fixed inset-0 z-50 bg-[#2d3130]/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="w-full max-w-sm bg-white border border-[#bccabf]/30 rounded-xl shadow-xl overflow-hidden flex flex-col">
+              
+              <div className="px-4 py-3 bg-slate-50 border-b border-[#bccabf]/30 flex justify-between items-center">
+                <div className="flex items-center gap-2">
+                  <div className="bg-amber-100 text-amber-800 rounded-full w-8 h-8 flex items-center justify-center font-bold text-xs shrink-0">
+                    <span className="material-symbols-outlined text-[16px]">point_of_sale</span>
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-sm">Clear Payment &amp; Assign Token</h3>
+                    <p className="text-[10px] text-[#5d5f5f]">{clearingOnlinePatient.name} ({clearingOnlinePatient.phone})</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setClearingOnlinePatient(null)}
+                  className="p-1 hover:bg-slate-200 rounded-full transition-colors text-slate-500 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-lg">close</span>
+                </button>
+              </div>
+
+              <form onSubmit={handleClearOnlineSubmit} className="p-4 md:p-6 space-y-4">
+                
+                {/* Token Decider Input */}
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-bold text-slate-500" htmlFor="decided-token">
+                    Decide Token Number (Clinic Authority)
+                  </label>
+                  <input
+                    id="decided-token"
+                    type="number"
+                    required
+                    min={1}
+                    value={decidedTokenNumber}
+                    onChange={(e) => setDecidedTokenNumber(parseInt(e.target.value) || 1)}
+                    className="w-full px-3 h-11 bg-white border border-[#bccabf] rounded-lg font-bold text-base outline-none focus:border-[#006c46]"
+                  />
+                  <p className="text-[10px] text-slate-400">Suggesting next sequence number in active ledger list</p>
+                </div>
+
+                {/* Amount to collect */}
+                <div className="p-3 bg-blue-50 rounded-lg border border-blue-200 flex justify-between items-center text-xs">
+                  <span className="text-blue-900 font-bold">Total Cabin Fee to Collect:</span>
+                  <span className="font-black text-blue-950 text-sm">₹{clearingOnlinePatient.paymentAmount}</span>
+                </div>
+
+                {/* Cash/UPI option selectors */}
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-bold text-slate-500">In-Hand Cash / UPI Desk Clearance:</span>
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setClearingPaymentMethod("Cash")}
+                      className={`flex flex-col items-center justify-center gap-1.5 p-3 rounded-lg border cursor-pointer transition-all ${
+                        clearingPaymentMethod === "Cash"
+                          ? "border-[#006c46] border-2 bg-emerald-50 text-[#006c46] font-bold"
+                          : "border-[#bccabf] bg-white text-slate-600"
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-xl">payments</span>
+                      <span className="text-xs">Collected Cash</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setClearingPaymentMethod("UPI")}
+                      className={`flex flex-col items-center justify-center gap-1.5 p-3 rounded-lg border cursor-pointer transition-all ${
+                        clearingPaymentMethod === "UPI"
+                          ? "border-[#006c46] border-2 bg-emerald-50 text-[#006c46] font-bold"
+                          : "border-[#bccabf] bg-white text-slate-600"
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-xl">qr_code_scanner</span>
+                      <span className="text-xs">UPI QR Desk Scan</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-[#bccabf]/20 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setClearingOnlinePatient(null)}
+                    className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold h-11 rounded-xl cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 bg-[#006c46] hover:bg-[#0f766e] text-white text-xs font-bold h-11 rounded-xl transition-all shadow-sm active:scale-95 cursor-pointer text-center"
+                  >
+                    Clear &amp; Queue Up
+                  </button>
+                </div>
+
+              </form>
+
+            </div>
+          </div>
+        )}
+
         {/* Global Staff Quick-register overlay/modal */}
+        {/* Custom Staff Delay Broadcaster Modal with explanation */}
+        {showStaffDelayModal && (
+          <div className="fixed inset-0 z-50 bg-[#2d3130]/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-white border border-[#ba1a1a]/20 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+              
+              <div className="px-4 py-3 bg-rose-50 border-b border-rose-100 flex justify-between items-center">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[#ba1a1a] text-xl">campaign</span>
+                  <div>
+                    <h3 className="font-extrabold text-sm text-[#93000a]">Broadcast Queue Delay Alert</h3>
+                    <p className="text-[10px] text-rose-800">Informs all waiting room screens & patient apps</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowStaffDelayModal(false)}
+                  className="p-1 hover:bg-rose-100 rounded-full transition-colors text-[#ba1a1a] cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-lg">close</span>
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                {/* Delay minutes input */}
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-bold text-slate-600" htmlFor="staff-delay-minutes-input">
+                    Delay Duration (Minutes)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="staff-delay-minutes-input"
+                      type="number"
+                      required
+                      min={1}
+                      max={180}
+                      value={staffDelayMinutes}
+                      onChange={(e) => setStaffDelayMinutes(parseInt(e.target.value) || 15)}
+                      className="w-full pl-3 pr-12 h-10 bg-slate-50 border border-slate-300 rounded-lg font-bold text-sm outline-none focus:border-[#ba1a1a]"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">mins</span>
+                  </div>
+                </div>
+
+                {/* Delay explanation input */}
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-bold text-slate-600" htmlFor="staff-delay-reason-input">
+                    Detailed Explanation (Why is there a delay?)
+                  </label>
+                  <textarea
+                    id="staff-delay-reason-input"
+                    required
+                    rows={3}
+                    placeholder="Provide a reason (e.g. Doctor is attending an urgent delivery case)"
+                    value={staffDelayReason}
+                    onChange={(e) => setStaffDelayReason(e.target.value)}
+                    className="w-full p-3 bg-slate-50 border border-slate-300 rounded-lg text-xs outline-none focus:border-[#ba1a1a] resize-none"
+                  />
+                </div>
+
+                {/* Preset Suggestions for easy click */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-black tracking-wider text-slate-400 uppercase">Quick templates:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      "emergency case override",
+                      "lobby crowd volume backlog",
+                      "server connectivity issue",
+                      "doctor late transit delay",
+                      "extended discussion with complex patient"
+                    ].map(template => (
+                      <button
+                        key={template}
+                        type="button"
+                        onClick={() => setStaffDelayReason(template)}
+                        className={`text-[10px] px-2 py-1 rounded-md border transition-all cursor-pointer ${
+                          staffDelayReason === template 
+                            ? "bg-rose-50 border-rose-300 text-[#ba1a1a] font-bold" 
+                            : "bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100"
+                        }`}
+                      >
+                        {template}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live Preview block */}
+                <div className="p-3 bg-amber-50 border border-amber-200/60 rounded-xl text-[10px] text-amber-900">
+                  <span className="font-bold block text-amber-950 uppercase tracking-wider mb-0.5">Live Broadcast Preview:</span>
+                  <p className="italic">
+                    "Clinic Notice: Under active scheduling updates, Dr. Sharma's consult cube is reporting a wait duration delay of +{staffDelayMinutes} minutes due to {staffDelayReason}."
+                  </p>
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowStaffDelayModal(false)}
+                    className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold h-10 rounded-lg cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onAnnounceDelay(
+                        staffDelayMinutes,
+                        `Clinic Notice: Under active scheduling updates, Dr. Sharma's consult cube is reporting a wait duration delay of +${staffDelayMinutes} minutes due to ${staffDelayReason}.`
+                      );
+                      setShowStaffDelayModal(false);
+                    }}
+                    className="flex-1 bg-[#ba1a1a] hover:bg-[#93000a] text-white text-xs font-bold h-10 rounded-lg transition-all shadow-sm active:scale-95 cursor-pointer flex items-center justify-center gap-1"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">campaign</span>
+                    <span>Publish Alert</span>
+                  </button>
+                </div>
+
+              </div>
+
+            </div>
+          </div>
+        )}
+
         {showAddModal && (
           <div className="fixed inset-0 z-50 bg-[#2d3130]/50 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="w-full max-w-sm bg-white rounded-xl shadow-lg border border-[#bccabf]/30 overflow-hidden relative">

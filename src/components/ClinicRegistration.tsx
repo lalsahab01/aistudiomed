@@ -5,6 +5,7 @@
 
 import React, { useState } from "react";
 import { StaffMember } from "../types";
+import { useClinic } from "../context/ClinicContext";
 import MediKueLogo from "./MediKueLogo";
 
 interface ClinicRegistrationProps {
@@ -26,6 +27,7 @@ export default function ClinicRegistration({
   setAuditLogs,
   onChangeRole
 }: ClinicRegistrationProps) {
+  const { isSandbox, onboardNewClinic } = useClinic();
   // Toggle between modes: 'quick' or 'comprehensive'
   const [registrationMode, setRegistrationMode] = useState<"quick" | "comprehensive">("quick");
 
@@ -180,7 +182,7 @@ export default function ClinicRegistration({
           isVerified: false,
           subscriptionTier: "Basic",
           subscriptionStatus: "Active",
-          monthlyFee: 2500,
+          monthlyFee: 0,
           patientsServed: 0,
           joinedDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
           
@@ -193,6 +195,12 @@ export default function ClinicRegistration({
         };
 
         setClinics(prev => [...prev, freshClinic]);
+
+        if (!isSandbox) {
+          onboardNewClinic(quickData.clinicName, quickData.city, quickData.docName).catch(err => {
+            setErrorMsg("Failed to register live clinic: " + err.message);
+          });
+        }
 
         // Auto-provision a default operator credential for simulation ease
         const freshClerk: StaffMember = {
@@ -258,7 +266,7 @@ export default function ClinicRegistration({
           isVerified: false,
           subscriptionTier: "Standard",
           subscriptionStatus: "Active",
-          monthlyFee: 7500,
+          monthlyFee: 0,
           patientsServed: 0,
           joinedDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
           
@@ -320,7 +328,7 @@ export default function ClinicRegistration({
           <div className="flex flex-col items-center text-center border-b border-[#bccabf]/30 pb-5">
             <MediKueLogo size="md" showText={true} />
             <h2 className="font-extrabold text-xl md:text-2xl text-[#191c1b] tracking-tight mt-3">
-              MediKue Clinic Expansion & Joint Registration
+              Medikue Clinic Expansion & Joint Registration
             </h2>
             <p className="text-xs text-slate-500 mt-1 max-w-lg">
               Onboard your clinic node, verify doctor parameters, structure live working schedules, and setup integrated digital templates.
@@ -443,19 +451,25 @@ export default function ClinicRegistration({
 
                   <div>
                     <label className="block font-bold text-slate-700 mb-1 leading-none">Primary Specialty <span className="text-red-500">*</span></label>
-                    <select
+                    <input
+                      list="quick-specialties"
+                      required
+                      placeholder="e.g. General Physician or Custom Specialty"
                       value={quickData.specialty}
                       onChange={e => setQuickData({ ...quickData, specialty: e.target.value })}
-                      className="w-full h-10 bg-slate-50 border border-slate-300 rounded-lg px-2 focus:outline-none focus:border-[#006c46]"
-                    >
-                      <option value="General Physician">General Physician</option>
-                      <option value="Pediatric">Pediatric</option>
-                      <option value="Gynecology">Gynecology</option>
-                      <option value="Multispecialty">Multispecialty</option>
-                      <option value="Dental">Dental</option>
-                      <option value="Physiotherapy">Physiotherapy</option>
-                      <option value="Others">Others</option>
-                    </select>
+                      className="w-full h-10 bg-slate-50 border border-slate-300 rounded-lg px-3 focus:outline-none focus:border-[#006c46]"
+                    />
+                    <datalist id="quick-specialties">
+                      <option value="General Physician" />
+                      <option value="Pediatric" />
+                      <option value="Gynecology" />
+                      <option value="Multispecialty" />
+                      <option value="Dental" />
+                      <option value="Physiotherapy" />
+                      <option value="Cardiology" />
+                      <option value="Dermatology" />
+                      <option value="Orthopedics" />
+                    </datalist>
                   </div>
 
                   <div>
@@ -548,7 +562,7 @@ export default function ClinicRegistration({
                           <label className="block font-bold text-slate-700 mb-1 leading-none">Clinic Name <span className="text-red-500">*</span></label>
                           <input
                             type="text"
-                            placeholder="e.g. MediKue Green Multispecialty"
+                            placeholder="e.g. Medikue Green Multispecialty"
                             value={compData.clinicName}
                             onChange={e => setCompData({ ...compData, clinicName: e.target.value })}
                             className="w-full h-10 bg-white border border-slate-300 rounded-lg px-3 focus:outline-none focus:border-[#006c46]"
@@ -557,19 +571,25 @@ export default function ClinicRegistration({
 
                         <div>
                           <label className="block font-bold text-slate-700 mb-1 leading-none">Clinic Type <span className="text-red-500">*</span></label>
-                          <select
+                          <input
+                            list="comp-specialties"
+                            required
+                            placeholder="e.g. General Physician or Custom Specialty"
                             value={compData.clinicType}
                             onChange={e => setCompData({ ...compData, clinicType: e.target.value })}
-                            className="w-full h-10 bg-white border border-slate-300 rounded-lg px-2 focus:outline-none focus:border-[#006c46]"
-                          >
-                            <option value="General Physician">General Physician</option>
-                            <option value="Pediatric">Pediatric</option>
-                            <option value="Gynecology">Gynecology</option>
-                            <option value="Multispecialty">Multispecialty</option>
-                            <option value="Dental">Dental</option>
-                            <option value="Physiotherapy">Physiotherapy</option>
-                            <option value="Others">Others</option>
-                          </select>
+                            className="w-full h-10 bg-white border border-slate-300 rounded-lg px-3 focus:outline-none focus:border-[#006c46]"
+                          />
+                          <datalist id="comp-specialties">
+                            <option value="General Physician" />
+                            <option value="Pediatric" />
+                            <option value="Gynecology" />
+                            <option value="Multispecialty" />
+                            <option value="Dental" />
+                            <option value="Physiotherapy" />
+                            <option value="Cardiology" />
+                            <option value="Dermatology" />
+                            <option value="Orthopedics" />
+                          </datalist>
                         </div>
 
                         {/* File Upload simulations for Clinic Logo and Photos */}
@@ -1081,7 +1101,7 @@ export default function ClinicRegistration({
                             onChange={e => setCompData({ ...compData, emrUsingSoftware: e.target.value })}
                             className="w-full h-10 bg-white border border-slate-300 rounded-lg px-2 focus:outline-none focus:border-[#006c46]"
                           >
-                            <option value="No">No - Move straight to MediKue EMR</option>
+                            <option value="No">No - Move straight to Medikue EMR</option>
                             <option value="Yes">Yes - Currently active software</option>
                           </select>
                         </div>
@@ -1108,7 +1128,7 @@ export default function ClinicRegistration({
                             className="w-full h-10 bg-white border border-slate-300 rounded-lg px-2 focus:outline-none focus:border-[#006c46]"
                           >
                             <option value="Yes">Yes, import cumulative patient profile registry</option>
-                            <option value="No">No, fresh start on MediKue</option>
+                            <option value="No">No, fresh start on Medikue</option>
                           </select>
                         </div>
 
@@ -1174,8 +1194,8 @@ export default function ClinicRegistration({
                         <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100 flex items-start gap-1.5 leading-tight text-[#006c46]">
                           <span className="material-symbols-outlined text-[16px] shrink-0">task_alt</span>
                           <div>
-                            <span className="font-bold">MediKue Verified Signatures</span>
-                            <p className="text-[10px] text-slate-600 font-normal mt-0.5">Under Municipal Law, uploaded clinic letterheads and GP digitizations automatically print the MediKue right tick verification.</p>
+                            <span className="font-bold">Medikue Verified Signatures</span>
+                            <p className="text-[10px] text-slate-600 font-normal mt-0.5">Under Municipal Law, uploaded clinic letterheads and GP digitizations automatically print the Medikue right tick verification.</p>
                           </div>
                         </div>
                       </div>

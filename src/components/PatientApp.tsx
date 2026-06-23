@@ -11,7 +11,7 @@ import MediKueLogo from "./MediKueLogo";
 interface PatientAppProps {
   doctors: Doctor[];
   patients: Patient[];
-  onAddPatient: (patientData: Omit<Patient, "id" | "tokenNumber" | "status" | "entryTime" | "medications" | "diagnosis" | "notes">) => Patient;
+  onAddPatient: (patientData: Omit<Patient, "id" | "tokenNumber" | "status" | "entryTime" | "medications" | "diagnosis" | "notes"> & { status?: Patient["status"]; tokenNumber?: number }) => Patient;
   onAddFeedback: (feedback: Omit<Feedback, "id">) => void;
   onLeaveQueue: (patientId: string) => void;
   clinics?: any[];
@@ -52,6 +52,12 @@ export default function PatientApp({
   
   // Interactive Modal for scanning Clinic QR codes
   const [activeQrModalClinic, setActiveQrModalClinic] = useState<any | null>(null);
+
+  // Payment states for online vs clinic lobby payment routes
+  const [paymentModeSelection, setPaymentModeSelection] = useState<"online" | "desk">("online");
+  const [showDeskPaymentPopup, setShowDeskPaymentPopup] = useState(false);
+  const [showOnlinePaymentGateway, setShowOnlinePaymentGateway] = useState(false);
+  const [isPayingGateLoading, setIsPayingGateLoading] = useState(false);
 
   // Clinic Hard Coordinates Map (Preset)
   const CLINIC_COORDS: { [key: string]: { lat: number; lng: number } } = {
@@ -174,21 +180,58 @@ export default function PatientApp({
       return;
     }
 
-    // Register user
+    if (paymentModeSelection === "online") {
+      setShowOnlinePaymentGateway(true);
+      setIsPayingGateLoading(true);
+      setTimeout(() => {
+        setIsPayingGateLoading(false);
+      }, 2000);
+    } else {
+      setShowDeskPaymentPopup(true);
+    }
+  };
+
+  const confirmOnlinePaymentSync = () => {
+    const fee = doctors.find(d => d.id === selectedDocId)?.fee || 500;
     const newPat = onAddPatient({
       name: formData.name,
       phone: formData.phone,
       age: parseInt(formData.age) || 30,
       gender: formData.gender,
       reason: formData.reason,
-      paymentAmount: doctors.find(d => d.id === selectedDocId)?.fee || 500,
-      paymentMethod: "Pending" as const
+      paymentAmount: fee,
+      paymentMethod: "UPI" as const,
+      status: "waiting",
+      tokenNumber: undefined // Will assign automatic token
     });
 
-    // Reset OTP verification states for future registrations
     setOtpRequested(false);
     setOtpVerified(false);
     setOtpEntered("");
+    setShowOnlinePaymentGateway(false);
+
+    setTrackedPatient(newPat);
+    setActiveScreen("tracking");
+  };
+
+  const confirmDeskPaymentRegistration = () => {
+    const fee = doctors.find(d => d.id === selectedDocId)?.fee || 500;
+    const newPat = onAddPatient({
+      name: formData.name,
+      phone: formData.phone,
+      age: parseInt(formData.age) || 30,
+      gender: formData.gender,
+      reason: formData.reason,
+      paymentAmount: fee,
+      paymentMethod: "Pending" as const,
+      status: "unpaid-online",
+      tokenNumber: 0 // Explicitly unassigned token
+    });
+
+    setOtpRequested(false);
+    setOtpVerified(false);
+    setOtpEntered("");
+    setShowDeskPaymentPopup(false);
 
     setTrackedPatient(newPat);
     setActiveScreen("tracking");
@@ -596,10 +639,10 @@ export default function PatientApp({
                           <p className="font-hindi text-[11px] text-[#5d5f5f] mt-0.5">{doc.hindiName}</p>
                           <p className="text-[11px] font-bold text-[#006c46] mt-0.5 uppercase tracking-wide">{doc.specialty}</p>
 
-                          {/* Beautiful requested Verified Badger: below every doctor Right tick of MediKue Verified */}
+                          {/* Beautiful requested Verified Badger: below every doctor Right tick of Medikue Verified */}
                           <div className="mt-2 flex items-center gap-2.5">
                             <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 text-[10px] font-extrabold px-2 py-0.5 rounded border border-emerald-500/10">
-                              <span>MediKue Verified</span>
+                              <span>Medikue Verified</span>
                               <span className="text-[#24a872] font-black">✓</span>
                             </span>
                           </div>
@@ -953,13 +996,69 @@ export default function PatientApp({
                   className="w-full h-12 bg-white rounded-lg border border-[#bccabf] focus:border-[#006c46] focus:ring-1 focus:ring-[#006c46] px-3 text-[#191c1b] outline-none text-sm shadow-xs"
                 />
               </div>
+
+              {/* Unique Smart Payment Gateway Selector Option */}
+              <div className="bg-[#f0f4f1] border border-[#bccabf]/40 rounded-xl p-4 space-y-3">
+                <div className="flex justify-between items-baseline">
+                  <span className="text-[10px] uppercase font-extrabold text-[#3d4a41]/75 tracking-wider">Choose Registration mode:</span>
+                  <span className="text-[9px] text-[#006c46] bg-emerald-50 px-1.5 py-0.5 rounded font-bold border border-emerald-500/10">Instant Sync</span>
+                </div>
+                
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentModeSelection("online")}
+                    className={`p-3 rounded-xl border text-left flex justify-between items-center transition-all cursor-pointer ${
+                      paymentModeSelection === "online"
+                        ? "bg-white border-[#24a872] shadow-xs font-bold text-[#006c46]"
+                        : "bg-white/60 border-slate-250 hover:bg-white text-slate-700"
+                    }`}
+                  >
+                    <div>
+                      <p className="text-xs flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[15px]" style={{ fontVariationSettings: "'FILL' 1" }}>credit_card</span>
+                        <span>Pay Online Now (₹{doctors.find(d => d.id === selectedDocId)?.fee || 500})</span>
+                      </p>
+                      <p className="text-[10px] text-emerald-600 font-semibold mt-0.5 ml-5">Assign token instantly after online UPI clearance</p>
+                    </div>
+                    {paymentModeSelection === "online" && (
+                      <span className="material-symbols-outlined text-emerald-600 text-[18px]">check_circle</span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentModeSelection("desk")}
+                    className={`p-3 rounded-xl border text-left flex justify-between items-center transition-all cursor-pointer ${
+                      paymentModeSelection === "desk"
+                        ? "bg-white border-[#24a872] shadow-xs font-bold text-[#006c46]"
+                        : "bg-white/60 border-slate-250 hover:bg-white text-slate-700"
+                    }`}
+                  >
+                    <div>
+                      <p className="text-xs flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[15px]">payments</span>
+                        <span>Pay in Hand at Front-Desk</span>
+                      </p>
+                      <p className="text-[10px] text-slate-500 mt-0.5 ml-5">Pay cash/UPI at entry; staff will assign token manually</p>
+                    </div>
+                    {paymentModeSelection === "desk" && (
+                      <span className="material-symbols-outlined text-emerald-600 text-[18px]">check_circle</span>
+                    )}
+                  </button>
+                </div>
+              </div>
             </div>
 
             <button
               type="submit"
               className="w-full bg-[#006c46] hover:bg-[#0f766e] text-white flex items-center justify-center gap-2 h-14 rounded-xl font-semibold transition-all shadow-sm active:scale-95 mt-6"
             >
-              <span>Confirm Registration</span>
+              <span>
+                {paymentModeSelection === "online" 
+                  ? `Confirm & Pay Fee ₹${doctors.find(d => d.id === selectedDocId)?.fee || 500}` 
+                  : "Confirm & Register at Clinic"}
+              </span>
               <span className="material-symbols-outlined">arrow_forward</span>
             </button>
           </form>
@@ -972,34 +1071,60 @@ export default function PatientApp({
               
               {/* Token Hero Banner */}
               <div className="text-center py-4 bg-white border border-[#bccabf]/30 rounded-2xl shadow-xs">
-                <h3 className="text-sm font-semibold text-[#5d5f5f]">Your Token Number</h3>
-                <div className="font-extrabold text-7xl text-[#006c46] leading-none my-2">
-                  #{trackedPatient.tokenNumber}
-                </div>
-                <p className="text-xs text-[#3d4a41] font-medium">{trackedPatient.name}</p>
+                {trackedPatient.status === "unpaid-online" || trackedPatient.tokenNumber === 0 ? (
+                  <>
+                    <h3 className="text-xs font-semibold text-amber-700 flex items-center justify-center gap-1">
+                      <span className="material-symbols-outlined text-[14px]">warning</span>
+                      <span>Awaiting Front Desk Verification</span>
+                    </h3>
+                    <div className="font-extrabold text-2xl text-amber-600 leading-tight my-4 uppercase tracking-wide px-4">
+                      Pending Token
+                    </div>
+                    <p className="text-[11px] text-[#5d5f5f] px-6">Provide your name &amp; phone to the clinic receptionist to complete payment and gain an active spot in the workspace queue.</p>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="text-sm font-semibold text-[#5d5f5f]">Your Token Number</h3>
+                    <div className="font-extrabold text-7xl text-[#006c46] leading-none my-2">
+                      #{trackedPatient.tokenNumber}
+                    </div>
+                  </>
+                )}
+                <p className="text-xs text-[#3d4a41] mt-2 font-medium">{trackedPatient.name}</p>
               </div>
 
               {/* Status Section */}
-              <div className="bg-white border-t-2 border-[#006c46] border border-[#bccabf]/30 rounded-xl p-5 space-y-4 shadow-sm relative overflow-hidden">
+              <div className="bg-white border border-[#bccabf]/30 rounded-xl p-5 space-y-4 shadow-sm relative overflow-hidden">
                 <div className="text-center">
-                  <h4 className="text-lg font-bold text-[#191c1b]">
-                    {aheadCount > 0 ? `${aheadCount} patients ahead of you` : "You are next / In Consultation!"}
-                  </h4>
-                  <div className="inline-flex items-center gap-1.5 bg-[#f2f4f2] text-[#3d4a41] text-xs font-semibold px-3 py-1.5 rounded-full mt-2">
-                    <span className="material-symbols-outlined text-[16px] text-[#006c46]">schedule</span>
-                    <span>~{aheadCount * 5 + 5} minutes wait</span>
-                  </div>
+                  {trackedPatient.status === "unpaid-online" || trackedPatient.tokenNumber === 0 ? (
+                    <>
+                      <h4 className="text-sm font-bold text-slate-800">Tentative Registration Reserved</h4>
+                      <p className="text-xs text-[#5d5f5f] mt-1">Live queue tracking features will unlock instantly when your in-hand payment is processed by clinic staff.</p>
+                    </>
+                  ) : (
+                    <>
+                      <h4 className="text-lg font-bold text-[#191c1b]">
+                        {aheadCount > 0 ? `${aheadCount} patients ahead of you` : "You are next / In Consultation!"}
+                      </h4>
+                      <div className="inline-flex items-center gap-1.5 bg-[#f2f4f2] text-[#3d4a41] text-xs font-semibold px-3 py-1.5 rounded-full mt-2">
+                        <span className="material-symbols-outlined text-[16px] text-[#006c46]">schedule</span>
+                        <span>~{aheadCount * 5 + 5} minutes wait</span>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Progress bar */}
                 <div className="space-y-1 pt-2">
                   <div className="flex justify-between text-xs text-[#5d5f5f]">
                     <span>Now Serving: #{nowServingNum}</span>
-                    <span className="font-bold text-[#006c46]">You: #{trackedPatient.tokenNumber}</span>
+                    <span className="font-bold text-[#006c46]">
+                      You: {trackedPatient.status === "unpaid-online" || trackedPatient.tokenNumber === 0 ? "Pending Desk Clearance" : `#${trackedPatient.tokenNumber}`}
+                    </span>
                   </div>
                   <div className="w-full bg-[#f2f4f2] rounded-full h-3 relative overflow-hidden">
                     <div
-                      style={{ width: `${Math.min(100, Math.max(10, 100 - (aheadCount * 15)))}%` }}
+                      style={{ width: `${trackedPatient.status === "unpaid-online" || trackedPatient.tokenNumber === 0 ? 0 : Math.min(100, Math.max(10, 100 - (aheadCount * 15)))}%` }}
                       className="bg-[#24a872] h-full rounded-full transition-all duration-1000 ease-in-out"
                     ></div>
                     <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent w-full animate-pulse-short"></div>
@@ -1277,6 +1402,100 @@ export default function PatientApp({
                 <span>Simulate Walk-in QR Scan</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unique Custom Front-Desk Payment Alert Warning Popup Dialog */}
+      {showDeskPaymentPopup && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in shadow-2xl">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 text-center border border-slate-150 shadow-2xl relative">
+            <div className="w-12 h-12 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto mb-4 font-bold">
+              <span className="material-symbols-outlined text-[24px]">payments</span>
+            </div>
+            
+            <h3 className="font-extrabold text-slate-900 text-base leading-tight">⚠️ Desk Payment Required</h3>
+            <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+              Since you are registering online and <strong>not paying online</strong>, you must pay in-person at the clinic entrance desk. 
+            </p>
+            <p className="text-xs text-slate-600 mt-2.5 leading-relaxed bg-amber-50 p-3 rounded-lg border border-amber-200 text-left">
+              The front-desk receptionist will collect your registration fee in hand and decide/assign your active queue token number. Your position will remain unassigned until processed.
+            </p>
+
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDeskPaymentPopup(false)}
+                className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold h-11 rounded-xl transition-all cursor-pointer"
+              >
+                Go Back
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeskPaymentRegistration}
+                className="flex-1 bg-[#006c46] hover:bg-[#0f766e] text-white text-xs font-semibold h-11 rounded-xl transition-all shadow-sm active:scale-95 cursor-pointer"
+              >
+                Acknowledge & Register
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Online UPI Scan & Pay simulated gateway drawer modal */}
+      {showOnlinePaymentGateway && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 text-center border border-slate-200 shadow-2xl">
+            <div className="flex items-center justify-center gap-2 mb-4">
+              <div className="w-2.5 h-2.5 rounded-full bg-[#006c46] animate-ping"></div>
+              <span className="text-xs font-extrabold text-[#006c46] uppercase tracking-wider">Medikue Instant Pay Gateway</span>
+            </div>
+
+            <h3 className="font-bold text-slate-900 text-base leading-tight font-sans">Secure UPI Clearance</h3>
+            <p className="text-xs text-[#5d5f5f] mt-1">Consultation fee for {doctors.find(d => d.id === selectedDocId)?.name || 'Dr. Sharma'}</p>
+
+            <div className="bg-slate-50 border border-slate-150 rounded-2xl p-4 my-4 flex flex-col items-center justify-center relative min-h-[220px]">
+              {isPayingGateLoading ? (
+                <div className="space-y-3 flex flex-col items-center justify-center p-6 text-center">
+                  <div className="w-10 h-10 border-4 border-[#24a872] border-t-transparent rounded-full animate-spin"></div>
+                  <p className="text-xs font-bold text-slate-700 animate-pulse">Contacting Banking Server Gateway...</p>
+                  <p className="text-[10px] text-slate-400">Verifying secure token slot connection</p>
+                </div>
+              ) : (
+                <div className="space-y-4 flex flex-col items-center w-full">
+                  <div className="text-2xl font-black text-slate-800 tracking-tight">₹{doctors.find(d => d.id === selectedDocId)?.fee || 500}.00</div>
+                  
+                  {/* Mock QR Code for fast manual payment */}
+                  <div className="bg-white p-2 rounded-lg border border-slate-200 shadow-sm flex items-center justify-center">
+                    <svg width="120" height="120" viewBox="0 0 29 29" shapeRendering="crispEdges" className="text-slate-900">
+                      <path d="M0,0 h7 v7 h-7 z M1,1 h5 v5 h-5 z M2,2 h3 v3 h-3 z" fill="currentColor" />
+                      <path d="M22,0 h7 v7 h-7 z M23,1 h5 v5 h-5 z M24,2 h3 v3 h-3 z" fill="currentColor" />
+                      <path d="M0,22 h7 v7 h-7 z M1,23 h5 v5 h-5 z M2,24 h3 v3 h-3 z" fill="currentColor" />
+                      <path d="M 8,0 h2 v2 h-1 v1 h-1 z M 12,0 h5 v1 h-2 v2 h-3 z M 10,6 h2 v2 h-2 z M 18,2 h3 v1 h-3 z M 8,4 h4 v1 h-4 z M 14,4 h5 v1 h-5 z" fill="currentColor" />
+                    </svg>
+                  </div>
+
+                  <p className="text-[10px] text-[#5d5f5f] leading-snug max-w-[200px] text-center">Scan with Google Pay, PhonePe, Bhim, paytm or cash apps to credit instantly.</p>
+                  
+                  <button
+                    type="button"
+                    onClick={confirmOnlinePaymentSync}
+                    className="w-full bg-[#006c46] hover:bg-[#005234] text-white font-bold h-11 rounded-xl text-xs flex items-center justify-center gap-1.5 transition-all shadow-md active:scale-95 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">check_circle</span>
+                    <span>Confirm Mock ₹{doctors.find(d => d.id === selectedDocId)?.fee || 500} UPI Paid</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowOnlinePaymentGateway(false)}
+              className="text-[#ba1a1a] hover:underline text-xs font-semibold cursor-pointer"
+            >
+              Cancel Payment &amp; Change option
+            </button>
           </div>
         </div>
       )}

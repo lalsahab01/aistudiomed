@@ -517,9 +517,9 @@ export default function SuperAdminApp({
                     <DollarSign className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-slate-400 text-[10px] font-bold uppercase tracking-wider block">SaaS MRR (Clinics)</span>
-                    <strong className="text-2xl text-emerald-400">₹{totalSubscribersMRR.toLocaleString()}</strong>
-                    <span className="text-[10px] text-slate-400 block mt-0.5">Subscription fees billed monthly</span>
+                    <span className="text-slate-400 text-[10px] font-bold uppercase tracking-wider block">Zero-Fee Rollout Campaign</span>
+                    <strong className="text-2xl text-emerald-400 font-mono">100% Free (₹0)</strong>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">Platform fees completely waived</span>
                   </div>
                 </div>
 
@@ -835,7 +835,7 @@ export default function SuperAdminApp({
                           </span>
                         </div>
                         <p className="text-xs text-slate-400">
-                          Tier: <strong className="text-white">{clinic.subscriptionTier || "Basic"}</strong> (₹{(clinic.monthlyFee || 2500).toLocaleString()}/mo) | Cumulative Patients Served: <strong className="text-white">{clinic.patientsServed || 0}</strong>
+                          Tier: <strong className="text-white">{clinic.subscriptionTier || "Basic"}</strong> (<span className="text-emerald-400 font-bold">100% Free Campaign</span>) | Cumulative Patients Served: <strong className="text-white">{clinic.patientsServed || 0}</strong>
                         </p>
                         
                         {/* Dynamic License Proof metadata from self-register portal */}
@@ -1015,68 +1015,68 @@ export default function SuperAdminApp({
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 
                 <div className="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4 lg:col-span-2">
-                  <h3 className="font-bold text-sm text-slate-100">SaaS subscription Plan Tiers</h3>
-                  <p className="text-xs text-slate-400">Current tier distribution inside Medikue+ network</p>
+                  <h3 className="font-bold text-sm text-slate-100">Zero-Fee Municipal Campaign & Support Overview</h3>
+                  <p className="text-xs text-slate-400">Our first strategic mission is to support public healthcare. All SaaS platform charges are completely waived to ensure high-fidelity presence everywhere.</p>
 
                   <div className="space-y-4">
                     <div className="flex justify-between items-center text-xs p-3.5 bg-slate-900 border border-slate-800 rounded-xl">
                       <div>
-                        <strong className="text-white block font-sans">Growth Tier (Most Popular)</strong>
-                        <span className="text-slate-400 text-[11px]">Recommended for high daily walk-ins. Includes NABL & prescription pad modules.</span>
+                        <strong className="text-white block font-sans">Growth Tier Features (100% Free)</strong>
+                        <span className="text-slate-400 text-[11px]">Recommended for high daily walk-ins. Includes NABL registries, patient EMR panels, and prescription pad modules.</span>
                       </div>
                       <div className="text-right">
-                        <strong className="text-emerald-400 text-sm block">₹15,000/mo</strong>
-                        <span className="text-[10px] text-slate-500 font-mono font-bold uppercase">{clinics.filter(c => c.subscriptionTier === "Growth").length} Clinics</span>
+                        <strong className="text-emerald-400 text-sm block">₹0/mo <span className="text-[10px] text-rose-450 bg-rose-950 px-1 py-0.5 rounded font-bold">Waived</span></strong>
+                        <span className="text-[10px] text-slate-500 font-mono font-bold uppercase">{clinics.filter(c => c.subscriptionTier === "Growth").length} Clinics Onboarded</span>
                       </div>
                     </div>
 
                     <div className="flex justify-between items-center text-xs p-3.5 bg-slate-900 border border-slate-800 rounded-xl">
                       <div>
-                        <strong className="text-white block font-sans">Standard Tier</strong>
-                        <span className="text-slate-400 text-[11px]">Perfect for multi-physician setups. Dynamic waiting lines management.</span>
+                        <strong className="text-white block font-sans">Standard Tier Features (100% Free)</strong>
+                        <span className="text-slate-400 text-[11px]">Perfect for multi-physician setups. Dynamic waiting lines management and queue telemetry.</span>
                       </div>
                       <div className="text-right">
-                        <strong className="text-emerald-400 text-sm block">₹7,500/mo</strong>
-                        <span className="text-[10px] text-slate-500 font-mono font-bold uppercase">{clinics.filter(c => c.subscriptionTier === "Standard").length} Clinics</span>
+                        <strong className="text-emerald-400 text-sm block">₹0/mo <span className="text-[10px] text-rose-450 bg-rose-950 px-1 py-0.5 rounded font-bold">Waived</span></strong>
+                        <span className="text-[10px] text-slate-500 font-mono font-bold uppercase">{clinics.filter(c => c.subscriptionTier === "Standard").length} Clinics Onboarded</span>
                       </div>
                     </div>
 
                     <div className="flex justify-between items-center text-xs p-3.5 bg-slate-900 border border-slate-800 rounded-xl">
                       <div>
-                        <strong className="text-white block font-sans">Basic Tier</strong>
-                        <span className="text-slate-400 text-[11px]">Essential core features: token assignment, patient queues receptionist app.</span>
+                        <strong className="text-white block font-sans">Basic Tier Features (100% Free)</strong>
+                        <span className="text-slate-400 text-[11px]">Essential core features: token assignment, patient queues, and receptionist dashboard.</span>
                       </div>
                       <div className="text-right">
-                        <strong className="text-emerald-400 text-sm block">₹2,500/mo</strong>
-                        <span className="text-[10px] text-slate-500 font-mono font-bold uppercase">{clinics.filter(c => c.subscriptionTier === "Basic").length} Clinics</span>
+                        <strong className="text-emerald-400 text-sm block">₹0/mo <span className="text-[10px] text-rose-450 bg-rose-950 px-1 py-0.5 rounded font-bold">Waived</span></strong>
+                        <span className="text-[10px] text-slate-500 font-mono font-bold uppercase">{clinics.filter(c => c.subscriptionTier === "Basic").length} Clinics Onboarded</span>
                       </div>
                     </div>
                   </div>
                 </div>
 
                 <div className="bg-[#111827] border border-slate-800 rounded-xl p-5 space-y-4">
-                  <h3 className="font-bold text-sm text-slate-100">Monetization Summary</h3>
+                  <h3 className="font-bold text-sm text-slate-100">Zero-Fee Program Campaign Summary</h3>
                   <div className="bg-slate-900 p-4 border border-slate-800 rounded-xl space-y-4 text-center">
                     <div>
-                      <span className="text-[11px] text-slate-400 font-sans block uppercase font-bold tracking-wider">Simulated MRR</span>
-                      <strong className="text-3xl text-emerald-400 block mt-1">₹{totalSubscribersMRR.toLocaleString()}</strong>
+                      <span className="text-[11px] text-slate-400 font-sans block uppercase font-bold tracking-wider">Active Municipal Billing</span>
+                      <strong className="text-3xl text-emerald-400 block mt-1">₹0</strong>
                     </div>
                     <div className="text-left text-xs space-y-1.5 border-t border-slate-800 pt-3">
                       <div className="flex justify-between text-slate-400">
-                        <span>Expected Collections Date:</span>
-                        <strong className="text-slate-200">1st of Next Month</strong>
+                        <span>Campaign Status:</span>
+                        <strong className="text-emerald-400 font-bold">Universal Presence</strong>
                       </div>
                       <div className="flex justify-between text-slate-400">
-                        <span>Invoice Status:</span>
-                        <span className="text-emerald-400 font-mono font-bold">100% SUCCESS</span>
+                        <span>Municipal Charges:</span>
+                        <span className="text-emerald-400 font-mono font-bold">100% FREE</span>
                       </div>
                     </div>
                     <button onClick={() => {
-                      alert("Simulating Invoice generation download. PDF ledger generated standard format.");
-                      triggerAudit("Downloaded Global Billing Invoice Ledger CSV");
+                      alert("Municipal Campaign Report downloaded securely.");
+                      triggerAudit("Downloaded Zero-Fee Municipal Campaign Report");
                     }} className="w-full bg-slate-800 hover:bg-slate-755 border border-slate-700 text-xs text-white py-1.5 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-colors">
                       <Download className="w-3.5 h-3.5" />
-                      Invoice Ledger Audit CSV
+                      Campaign Ledger CSV
                     </button>
                   </div>
                 </div>

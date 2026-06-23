@@ -1,0 +1,88 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with role-based access control and clinic linkage.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth unique user ID" },
+        "name": { "type": "string", "description": "Human name of the user" },
+        "email": { "type": "string", "format": "email", "description": "Email address" },
+        "role": { "type": "string", "enum": ["admin", "doctor", "staff", "patient"], "description": "Role-based permissions level" },
+        "clinicId": { "type": "string", "description": "Linked clinic unique ID" },
+        "active": { "type": "boolean", "description": "Whether the user account is active" }
+      },
+      "required": ["uid", "name", "email", "role", "clinicId", "active"]
+    },
+    "Clinic": {
+      "title": "Clinic",
+      "description": "Clinic metadata and subscription tracking.",
+      "type": "object",
+      "properties": {
+        "clinicId": { "type": "string", "description": "Unique clinic identifier" },
+        "clinicName": { "type": "string", "description": "Clinic display name" },
+        "city": { "type": "string", "description": "Operating city location" },
+        "subscriptionStatus": { "type": "string", "enum": ["trial", "active", "suspended"], "description": "Current licensing tier status" }
+      },
+      "required": ["clinicId", "clinicName", "city", "subscriptionStatus"]
+    },
+    "Patient": {
+      "title": "Patient",
+      "description": "Patient record isolated by clinic.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique patient record ID" },
+        "clinicId": { "type": "string", "description": "Linked clinic identifier" },
+        "tokenNumber": { "type": "number", "description": "Clinic queue token sequence" },
+        "name": { "type": "string", "description": "Patient name" },
+        "hindiName": { "type": "string", "description": "Hindi script translation" },
+        "phone": { "type": "string", "description": "Contact number" },
+        "age": { "type": "number", "description": "Patient age" },
+        "gender": { "type": "string", "enum": ["Male", "Female", "Other"] },
+        "status": { "type": "string", "enum": ["waiting", "in-chamber", "completed", "absent", "unpaid-online"] },
+        "reason": { "type": "string", "description": "Reason for consult" },
+        "diagnosis": { "type": "array", "description": "Diagnosed conditions list" },
+        "notes": { "type": "string", "description": "Symptom and checkup notes" },
+        "entryTime": { "type": "string", "description": "Formatted queue entry clock" },
+        "paymentAmount": { "type": "number", "description": "Consultation or medicine fee" },
+        "paymentMethod": { "type": "string", "enum": ["Cash", "UPI", "Pending"] }
+      },
+      "required": ["id", "clinicId", "tokenNumber", "name", "phone", "age", "gender", "status", "reason", "paymentAmount"]
+    },
+    "Doctor": {
+      "title": "Doctor",
+      "description": "Doctor profile and waiting details isolated by clinic.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique doctor record ID" },
+        "clinicId": { "type": "string", "description": "Linked clinic identifier" },
+        "name": { "type": "string", "description": "Doctor name" },
+        "hindiName": { "type": "string", "description": "Hindi script name" },
+        "specialty": { "type": "string", "description": "Specialty area" },
+        "status": { "type": "string", "enum": ["Available", "Busy", "Offline"] },
+        "waitTimeMin": { "type": "number", "description": "Average queue wait prediction" },
+        "fee": { "type": "number", "description": "Clinic OPD fee" },
+        "photoUrl": { "type": "string", "description": "Profile picture URL" }
+      },
+      "required": ["id", "clinicId", "name", "hindiName", "specialty", "status", "waitTimeMin", "fee"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "Stores user RBAC registration details."
+    },
+    "clinics/{clinicId}": {
+      "schema": "Clinic",
+      "description": "Stores core clinic subscriptions and setup information."
+    },
+    "clinics/{clinicId}/patients/{patientId}": {
+      "schema": "Patient",
+      "description": "Stores patient queue records, isolated inside each clinic's subcollection."
+    },
+    "clinics/{clinicId}/doctors/{doctorId}": {
+      "schema": "Doctor",
+      "description": "Stores clinic-specific practicing doctors."
+    }
+  }
+}

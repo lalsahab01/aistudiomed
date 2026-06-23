@@ -1,0 +1,186 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global safety net: Deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true || 
+        request.auth.token.firebase.sign_in_provider == 'google.com'
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Fetches the user profile document
+    function getUserDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    // Check user's role & clinic linkage
+    function getUserRole() {
+      return getUserDoc(request.auth.uid).role;
+    }
+
+    function getUserClinicId() {
+      return getUserDoc(request.auth.uid).clinicId;
+    }
+
+    // True if user is verified, active, and belongs to the specified clinic
+    function isClinicMember(clinicId) {
+      return isEmailVerified() && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             getUserDoc(request.auth.uid).active == true &&
+             getUserDoc(request.auth.uid).clinicId == clinicId;
+    }
+
+    // Is Super Admin in the system?
+    // We also treat user as superadmin if their email is the owner's email (abhayjeetlal23@gmail.com)
+    function isSuperAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'abhayjeetlal23@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && getUserDoc(request.auth.uid).role == 'admin')
+      );
+    }
+
+    // --- Entity Validation Blueprints ---
+
+    function isValidUser(data) {
+      return data.uid is string && data.uid == request.auth.uid &&
+             data.name is string && data.name.size() <= 100 &&
+             data.email is string && data.email.size() <= 100 &&
+             data.role in ['admin', 'doctor', 'staff', 'patient'] &&
+             data.clinicId is string && data.clinicId.size() <= 64 &&
+             data.active is bool;
+    }
+
+    function isValidClinic(data) {
+      return data.clinicId is string && data.clinicId.size() <= 64 &&
+             data.clinicName is string && data.clinicName.size() <= 150 &&
+             data.city is string && data.city.size() <= 100 &&
+             data.subscriptionStatus in ['trial', 'active', 'suspended'];
+    }
+
+    function isValidPatient(data, clinicId) {
+      return data.id is string && data.id.size() <= 64 &&
+             data.clinicId == clinicId &&
+             data.tokenNumber is int &&
+             data.name is string && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() <= 20 &&
+             data.age is int && data.age >= 0 && data.age <= 150 &&
+             data.gender in ['Male', 'Female', 'Other'] &&
+             data.status in ['waiting', 'in-chamber', 'completed', 'absent', 'unpaid-online'] &&
+             data.reason is string && data.reason.size() <= 500 &&
+             data.paymentAmount is number && data.paymentAmount >= 0;
+    }
+
+    function isValidDoctor(data, clinicId) {
+      return data.id is string && data.id.size() <= 64 &&
+             data.clinicId == clinicId &&
+             data.name is string && data.name.size() <= 100 &&
+             data.hindiName is string && data.hindiName.size() <= 100 &&
+             data.specialty is string && data.specialty.size() <= 100 &&
+             data.status in ['Available', 'Busy', 'Offline'] &&
+             data.waitTimeMin is int && data.waitTimeMin >= 0 &&
+             data.fee is number && data.fee >= 0;
+    }
+
+
+    // --- Collection Routes & Access Rules ---
+
+    // 1. Users Profile Collection
+    match /users/{userId} {
+      // Any authenticated user can read profiles (to check role on load)
+      allow read: if isSignedIn();
+
+      // Users can create their own profile during initial registration
+      allow create: if isEmailVerified() && userId == request.auth.uid && isValidUser(incoming());
+
+      // Only SuperAdmin or the user themselves can update, but the user cannot alter their role/clinicId unless they are a SuperAdmin
+      allow update: if isEmailVerified() && (
+        isSuperAdmin() || (
+          userId == request.auth.uid && 
+          incoming().active == existing().active &&
+          incoming().role == existing().role &&
+          incoming().clinicId == existing().clinicId &&
+          incoming().uid == existing().uid &&
+          isValidUser(incoming())
+        )
+      );
+
+      // Only SuperAdmin can delete a user
+      allow delete: if isSuperAdmin();
+    }
+
+    // 2. Clinics Metadata Collection
+    match /clinics/{clinicId} {
+      // Members of the clinic or SuperAdmin can read clinic info
+      allow read: if isSuperAdmin() || isClinicMember(clinicId);
+
+      // Anyone authenticated can create a clinic during onboarding (which links to their account)
+      allow create: if isEmailVerified() && isValidId(clinicId) && isValidClinic(incoming());
+
+      // Only SuperAdmin or clinic admins can update clinic metadata
+      allow update: if isSuperAdmin() || (
+        isClinicMember(clinicId) && 
+        getUserRole() == 'admin' && 
+        incoming().clinicId == existing().clinicId &&
+        isValidClinic(incoming())
+      );
+
+      // Only SuperAdmins can delete clinics
+      allow delete: if isSuperAdmin();
+
+      // --- Patients Sub-Collection (Multi-Clinic Isolation) ---
+      match /patients/{patientId} {
+        allow read: if isSuperAdmin() || isClinicMember(clinicId);
+
+        allow create: if isClinicMember(clinicId) && 
+                         isValidId(patientId) && 
+                         isValidPatient(incoming(), clinicId);
+
+        // Allow updates by clinic members with full schema validation
+        allow update: if isClinicMember(clinicId) && 
+                         isValidPatient(incoming(), clinicId) &&
+                         incoming().clinicId == existing().clinicId;
+
+        allow delete: if isClinicMember(clinicId) && (getUserRole() in ['admin', 'staff']);
+      }
+
+      // --- Doctors Sub-Collection (Clinic-Specific Practicing Doctors) ---
+      match /doctors/{doctorId} {
+        allow read: if isSuperAdmin() || isClinicMember(clinicId) || isSignedIn(); // patients might need to read doctor status
+
+        allow create: if isClinicMember(clinicId) && 
+                         (getUserRole() in ['admin', 'staff']) && 
+                         isValidId(doctorId) && 
+                         isValidDoctor(incoming(), clinicId);
+
+        allow update: if isClinicMember(clinicId) && 
+                         isValidDoctor(incoming(), clinicId) &&
+                         incoming().clinicId == existing().clinicId;
+
+        allow delete: if isClinicMember(clinicId) && (getUserRole() == 'admin');
+      }
+    }
+  }
+}
