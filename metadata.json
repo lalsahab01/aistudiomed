@@ -1,0 +1,6 @@
+{
+  "name": "Clinic Queue Management OS",
+  "description": "The high-fidelity Medikue+ clinic ecosystem and unified Super Admin web portal. Manages doctor onboarding, verification, city rollouts, subscription tiers, clinical audits, and real-time patient queue dynamics in a synchronized state engine.",
+  "requestFramePermissions": ["geolocation", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
